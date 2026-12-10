@@ -36,3 +36,14 @@ output_files/
 *.vcd
 tb/vectors/*.hex
 !tb/vectors/.gitkeep
+
+# LaTeX build artifacts (PDFs stay tracked)
+*.aux
+*.lof
+*.lot
+*.out
+*.toc
+*.dvi
+*.fdb_latexmk
+*.fls
+*.synctex.gz
