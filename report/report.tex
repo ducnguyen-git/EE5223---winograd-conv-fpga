@@ -135,7 +135,7 @@
 
 This project presents the design, mathematical verification, RTL implementation, and FPGA evaluation of a high-performance fixed-point hardware accelerator for Convolutional Neural Network (CNN) inference based on the \textbf{Winograd minimal filtering algorithm} $F(2 \times 2, 3 \times 3)$. In standard 2D convolution, generating a $2 \times 2$ output feature patch with a $3 \times 3$ kernel demands 36 multiplications. By exploiting Winograd's spatial domain transformation, the required multiplication count is reduced to 16, yielding a theoretical \textbf{$2.25\times$ arithmetic multiplication reduction}.
 
-To realize this algorithmic efficiency on hardware within an intensive one-month engineering development cycle, the accelerator scope is constrained to a single-tile fixed-point architecture utilizing \textbf{signed INT16} precision. The complete datapath comprises a $4 \times 4$ input buffering unit, a multiplierless $B^T d B$ input transform unit, a parameterizable Winograd-domain element-wise multiply engine (configurable for 4, 8, or 16 parallel DSP blocks), an input-channel partial-sum accumulator, a multiplierless $A^T M A$ output transform unit, and an automated finite state machine (FSM) controller. Pre-transformed weights ($U = G g G^T$) are pre-computed offline to eliminate kernel transformation hardware from the critical path.
+To realize this algorithmic efficiency on hardware within an intensive one-month engineering development cycle, the accelerator scope is constrained to a single-tile fixed-point architecture utilizing \textbf{signed INT16} precision. The complete datapath comprises a streaming line buffer that assembles $4 \times 4$ tiles from raster-order pixels, a multiplierless $B^T d B$ input transform unit, a Winograd-domain element-wise multiply engine with 16 parallel multipliers, an input-channel partial-sum accumulator, a multiplierless $A^T M A$ output transform unit, and distributed valid/ready handshake control with a transformed-input cache that reuses each input tile across output filters. Pre-transformed weights ($U = G g G^T$) are pre-computed offline to eliminate kernel transformation hardware from the critical path.
 
 The verification strategy follows a strict hierarchical methodology: a floating-point Python model verified against direct convolution across $\ge 1,000$ test cases, an INT16 bit-accurate fixed-point software model, and self-checking SystemVerilog testbenches executing automated assertion-based checking against software-generated test vectors. Finally, the Winograd accelerator is synthesized and benchmarked against a fair direct-convolution hardware baseline targeting the same FPGA device and precision. Experimental results demonstrate that while Winograd significantly reduces DSP multiplier consumption and execution latency per tile, it introduces additional LUT/FF transform logic overhead and register buffering, establishing a definitive trade-off boundary for edge AI deployments.
 
@@ -175,7 +175,7 @@ While fast algorithms such as Fast Fourier Transform (FFT) can reduce multiplica
 The primary objectives of this project are:
 \begin{enumerate}
     \item \textbf{Mathematical Modeling:} Formulate and verify the Winograd $F(2 \times 2, 3 \times 3)$ minimal filtering algorithm against direct $3 \times 3$ convolution using Python, and establish an optimal signed INT16 fixed-point quantization scheme.
-    \item \textbf{RTL Architecture Design:} Design a modular, pipelined SystemVerilog hardware core comprising input transformation, parameterizable Winograd-domain multiplication (4, 8, or 16 DSP multipliers), channel accumulation, and output transformation.
+    \item \textbf{RTL Architecture Design:} Design a modular, pipelined SystemVerilog hardware core comprising input transformation, fully parallel Winograd-domain multiplication (16 multipliers), channel accumulation, and output transformation.
     \item \textbf{Automated Verification:} Construct a robust, self-checking simulation testbench hierarchy driven by software-generated vectors with automated pass/fail assertion reporting.
     \item \textbf{FPGA Synthesis and Comparative Evaluation:} Synthesize and implement both the Winograd core and an architecturally fair direct-convolution baseline on the target FPGA, extracting and analyzing hardware utilization (LUT, FF, DSP, BRAM), maximum operating frequency ($F_{\max}$), latency (cycles/tile), throughput (GOPS), and numerical accuracy.
 \end{enumerate}
@@ -328,13 +328,13 @@ A primary guideline of this design is that \textbf{manual waveform inspection is
 \section{Hardware Datapath Architecture and Evaluation Results}
 
 \subsection{Datapath Architecture Overview}
-The Winograd accelerator core implements a 6-stage structured datapath as illustrated in Figure~\ref{fig:datapath_block}.
+The Winograd accelerator implements a streaming, pipelined datapath as illustrated in Figure~\ref{fig:datapath_block}. The streaming wrapper (\texttt{winograd\_stream\_top.sv}) feeds the tile core (\texttt{winograd\_top.sv}), which contains the four arithmetic stages.
 \begin{figure}[htbp]
     \centering
     \fbox{\parbox{0.92\textwidth}{
             \centering
             \vspace{0.3cm}
-            \texttt{[4x4 Input Buffer]} $\xrightarrow{16 \times \text{INT16}}$
+            \texttt{[Line Buffer: 4x4 Tiles]} $\xrightarrow{16 \times \text{INT16}}$
             \texttt{[Input Transform: $B^T d B$]} $\xrightarrow{16 \times \text{INT18}}$
             \texttt{[Multiplier Array: $U \odot V$]} \\[0.3cm]
             $\xrightarrow{16 \times \text{INT34}}$
@@ -347,8 +347,8 @@ The Winograd accelerator core implements a 6-stage structured datapath as illust
     \label{fig:datapath_block}
 \end{figure}
 
-\subsubsection{Stage 1: $4 \times 4$ Input Tile Buffer}
-Collects streaming 16-bit input activations into a $4 \times 4$ spatial matrix register array. Supports burst tile loading and decoupling of memory bus timing from datapath computation.
+\subsubsection{Stage 1: Streaming Line Buffer (\texttt{line\_buffer\_2d.sv})}
+Input activations arrive one pixel per transfer in raster order $(\text{row}, \text{column}, \text{channel})$, with the channel index varying fastest. For each input channel the line buffer keeps the three most recent image rows and a $4 \times 4$ sliding window. Each new pixel completes a 4-element column from the three stored rows, which is shifted into the window. Once at least four rows and four columns have arrived, a tile is emitted at every second row and column, giving the stride-2 tile overlap required by $F(2 \times 2, 3 \times 3)$. Every pixel is therefore read from the input stream exactly once per frame, and no full-frame storage is needed. The buffer stalls the pixel stream (\texttt{pixel\_ready = 0}) while a completed tile is waiting to be accepted by the core.
 
 \subsubsection{Stage 2: Input Transform Unit ($V = B^T d B$)}
 The 2D transform $B^T d B$ is separated into two consecutive 1D transforms to minimize adder complexity:
@@ -364,13 +364,10 @@ Each 1D transform operation on column vector $\mathbf{x} = [x_0, x_1, x_2, x_3]^
 \end{align}
 Because each addition can increase dynamic range by 1 bit, the 2D transform requires $+2$ bits of headroom. For an INT16 input ($[-32768, 32767]$), intermediate transformed values $V$ expand to signed \textbf{18-bit} representation.
 
-\subsubsection{Stage 3: Parameterizable Multiplier Engine}
-The engine executes element-wise multiplication $M_{i,j} = U_{i,j} \times V_{i,j}$ for $i,j \in \{0, 1, 2, 3\}$. To adapt to different FPGA resource budgets, the architecture supports parameterizable parallelism:
-\begin{itemize}
-    \item \textbf{Full Parallelism ($N=16$ DSPs):} All 16 points computed concurrently in a single clock cycle.
-    \item \textbf{Half Parallelism ($N=8$ DSPs):} Computes 16 points in 2 consecutive cycles using time-multiplexing.
-    \item \textbf{Quarter Parallelism ($N=4$ DSPs):} Computes 16 points in 4 consecutive cycles, drastically minimizing DSP consumption.
-\end{itemize}
+\subsubsection{Stage 3: Multiplier Engine (\texttt{multiplier\_array.sv})}
+The engine executes element-wise multiplication $M_{i,j} = U_{i,j} \times V_{i,j}$ for $i,j \in \{0, 1, 2, 3\}$. All 16 products are computed in parallel in a single registered pipeline stage, so the engine accepts a new tile every clock cycle and needs 16 multipliers (one DSP slice each). With the default widths, each product multiplies an 18-bit $V$ by a 16-bit $U$ to give a 34-bit result; in general the product width is $\texttt{V\_WIDTH} + \texttt{U\_WIDTH}$.
+
+The \texttt{PARALLEL\_DSPS} parameter is kept for interface compatibility, but only the value 16 is supported. Any other value stops simulation at startup with a fatal error. Time-multiplexed variants with 4 or 8 multipliers were planned but not implemented (see Section~\ref{sec:future_work}).
 
 \subsubsection{Stage 4: Channel Accumulator}
 For modern CNNs with $C_{\text{in}}$ input feature channels, the element-wise products are accumulated across channels in the transform domain before computing the output transform:
@@ -388,6 +385,15 @@ The 2D output transform transforms the accumulated $4 \times 4$ matrix $M$ into 
     \end{bmatrix}
 \end{equation}
 The final values are requantized and saturated back to INT16 format.
+
+\subsubsection{Control and Handshaking}
+The design has no central finite state machine. Control is distributed across the pipeline and based on \texttt{valid}/\texttt{ready} handshakes, so a new tile can enter while earlier tiles are still in flight and the pipeline never has to drain between tiles.
+
+\paragraph{Tile core (\texttt{winograd\_top.sv}).} A tile and its weights are transferred only when \texttt{in\_valid} and \texttt{in\_ready} are both high. Each transfer carries two markers, \texttt{first\_ch} and \texttt{last\_ch}, that delimit one group of input channels. The markers are delayed through registers alongside the data, so they reach the channel accumulator in the same cycle as the corresponding products. There they clear the partial sums on the first channel and release the result on the last. The core keeps its own channel counter and checks the marker sequence. In simulation, a group that is out of order or longer than \texttt{MAX\_CHANNELS} stops with a fatal error.
+
+\paragraph{Transformed-input reuse.} Each transformed input tile $V^{(c)}$ is also stored in a cache of \texttt{MAX\_CHANNELS} entries. When the next output filter needs the same spatial tile, the caller raises \texttt{reuse\_input} and sends only that filter's weights. The core then reads $V$ from the cache and holds the input transform idle. \texttt{in\_ready} stays low until a complete channel group is cached and the replay markers match it, so a reuse request cannot read stale or partial data.
+
+\paragraph{Streaming wrapper (\texttt{winograd\_stream\_top.sv}).} The wrapper stores the transformed weights for every filter and channel and accepts \texttt{start} only once all of them are loaded. Its scheduler then runs each spatial tile through filter 0 with fresh pixels from the line buffer, followed by filters $1$ to $F-1$ in reuse mode. During reuse the pixel stream is stalled. Each output tile is tagged with its filter index and top-left output coordinates, and \texttt{frame\_done} pulses once every pixel has been consumed and every output tile has been emitted. The output side has no backpressure, so the consumer must accept every \texttt{out\_valid} tile.
 
 \subsection{Comparative Benchmarking Results}
 The Winograd accelerator is evaluated against a conventional direct $3 \times 3$ convolution baseline implemented on the identical target FPGA device. Table~\ref{tab:comparison_results} presents the quantitative comparison.
@@ -419,7 +425,7 @@ On FPGA fabrics, dynamic power dissipation is governed by clock frequency, switc
 \begin{equation}
     P_{\text{dynamic}} = \alpha \cdot C \cdot V_{\text{dd}}^2 \cdot f_{\text{clk}}
 \end{equation}
-Because the Winograd core reduces the total number of DSP activations by $2.25\times$ per unit of output feature map produced, the total energy consumed per convolution tile ($E_{\text{tile}} = P \times t_{\text{tile}}$) decreases substantially. However, the higher switching activity within the LUT addition trees partially offsets pure arithmetic savings, emphasizing the importance of clock gating inactive stages when operating in multiplexed multiplier modes ($N=4, 8$).
+Because the Winograd core reduces the total number of DSP activations by $2.25\times$ per unit of output feature map produced, the total energy consumed per convolution tile ($E_{\text{tile}} = P \times t_{\text{tile}}$) decreases substantially. However, the higher switching activity within the LUT addition trees partially offsets pure arithmetic savings, emphasizing the importance of clock gating stages that are idle, such as the input transform while cached tiles are being reused.
 
 \subsection{Application Case Studies}
 The Winograd $F(2 \times 2, 3 \times 3)$ core is directly applicable to edge AI domains:
@@ -460,9 +466,13 @@ During development, three major technical hurdles were identified and resolved:
 This report demonstrated the end-to-end design, implementation, and evaluation of a fixed-point Winograd $F(2 \times 2, 3 \times 3)$ convolution accelerator for CNN inference on FPGA. By restructuring 2D convolution into separable spatial transforms and domain-specific element-wise multiplications, the accelerator achieves a $2.25\times$ reduction in multiplication operations compared to a conventional direct convolution engine. Experimental synthesis confirmed significant savings in dedicated DSP blocks and lower per-tile cycle latency, validating the architectural feasibility of Winograd acceleration for edge computing platforms.
 
 \subsection{Limitations and Future Work}
-While the single-tile core is functionally complete and verified, several promising extensions remain for future development:
+\label{sec:future_work}
+The streaming line buffer and transformed-input cache are implemented, so each input pixel is read once per frame and each transformed tile is reused across all output filters. The following limitations and extensions remain:
 \begin{itemize}
-    \item \textbf{Streaming Line Buffers:} Incorporating multi-line shift registers to enable continuous sliding-window tile streaming with maximum data reuse, eliminating redundant external activation fetches.
+    \item \textbf{Padding and Border Tiles:} The streaming wrapper performs unpadded, stride-1 convolution and emits only complete $2 \times 2$ output tiles. When an output dimension is odd, its last row or column is dropped. Zero-padding and masking of partial tiles would remove this restriction.
+    \item \textbf{Block-RAM Mapping:} The line buffer, weight store and transformed-input cache use asynchronous reads. Mapping them onto synchronous FPGA block RAM requires an extra read stage in each, and their area and timing still need to be measured in synthesis.
+    \item \textbf{Output Backpressure:} The core has no \texttt{out\_ready} input, so the consumer must accept every output tile. Adding output flow control would allow connection to stalling downstream logic.
+    \item \textbf{Time-Multiplexed Multipliers:} Computing the 16 products over 2 or 4 cycles with 8 or 4 multipliers would reduce DSP usage for resource-constrained devices, at the cost of a proportionally lower tile rate. The \texttt{PARALLEL\_DSPS} parameter is reserved for this.
     \item \textbf{INT8 Quantization Exploration:} Investigating aggressive 8-bit quantization coupled with fine-grained scale factors to double DSP packing density.
     \item \textbf{Layer Fusion:} Fusing on-chip Bias addition, ReLU activation, and requantization directly into the output transform stage.
     \item \textbf{AXI4-Stream / DMA Integration:} Integrating standard AXI4-Stream slave and master ports to connect the core directly to an embedded ARM processor (e.g., Zynq-7000 or UltraScale+ MPSoC).

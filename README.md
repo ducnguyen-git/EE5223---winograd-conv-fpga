@@ -74,45 +74,53 @@ $$
 
 ## 3. Hardware Architecture & Datapath
 
-The accelerator datapath consists of 6 structured stages:
-1. **$4 \times 4$ Input Tile Buffer**: Buffers incoming activation stream into 16 INT16 values.
-2. **Input Transform Unit ($V = B^T d B$)**: 2D transform realized as separable 1D transforms using addition/subtraction trees with shift operations (no multipliers).
-3. **16-point Winograd-domain Multiply Engine**: Multiplies transformed inputs $V$ with pre-transformed weights $U$. Configurable parallelism (4, 8, or 16 parallel DSP/multipliers).
+The accelerator datapath consists of these stages:
+1. **Streaming Line Buffer**: Accepts raster-order INT16 pixels and keeps three rows per input channel, emitting overlapping $4 \times 4$ tiles. Each pixel is read once per frame.
+2. **Input Transform Unit ($V = B^T d B$)**: 2D transform realized as separable 1D transforms using addition/subtraction trees with shift operations (no multipliers). Each $V$ tile is cached so later output filters can reuse it.
+3. **16-point Winograd-domain Multiply Engine**: Multiplies transformed inputs $V$ with pre-transformed weights $U$ using 16 parallel multipliers.
 4. **Channel / Partial-Sum Accumulator**: Accumulates 16-point tiles across input channels ($C_{\text{in}}$).
-5. **Output Transform Unit ($Y = A^T M A$)**: Separable transform producing the final $2 \times 2$ tile using pure add/sub trees.
-6. **Controller & Post-Processing**: State machine sequencing, valid/ready handshakes, optional Bias/ReLU/requantization.
+5. **Output Transform Unit ($Y = A^T M A$)**: Separable transform producing the final $2 \times 2$ tile using pure add/sub trees, followed by rounding, shift and saturation.
+
+There is no central controller FSM. Stages are linked by valid/ready handshakes, and `first_ch`/`last_ch` markers travel with the data to delimit each channel group. The streaming wrapper schedules filters and channels and stores the transformed weights. See [rtl/README.md](rtl/README.md) for the interface details.
 
 ---
 
 ## 4. Repository Structure
 
 ```text
-winograd_fpga/
+EE5223---winograd-conv-fpga/
 ├── python/
 │   ├── direct_conv.py          # Software golden reference for direct 3x3 conv
 │   ├── winograd.py             # Winograd F(2x2, 3x3) floating-point reference
 │   ├── fixed_point.py          # Fixed-point simulation & quantization models
-│   └── generate_vectors.py     # Random stimulus & .hex test vector exporter
+│   ├── generate_vectors.py     # Random stimulus & .hex test vector exporter
+│   └── benchmark_evaluation.py # Benchmark comparison script
 ├── rtl/
-│   ├── input_transform.sv      # B^T * d * B input transformation unit
-│   ├── winograd_mul_array.sv   # Parameterizable element-wise multiply engine
+│   ├── winograd_stream_top.sv  # Streaming wrapper: line buffer, weight store, filter scheduler
+│   ├── line_buffer_2d.sv       # Raster pixel stream -> overlapping 4x4 tiles
+│   ├── winograd_top.sv         # Tile core: handshakes + transformed-input cache
+│   ├── input_transform_2d.sv   # B^T * d * B (built from input_transform_1d.sv)
+│   ├── multiplier_array.sv     # Element-wise U .* V multiply engine
 │   ├── channel_accumulator.sv  # Accumulator across input channels
-│   ├── output_transform.sv     # A^T * M * A output transformation unit
-│   ├── controller.sv           # Execution control FSM & handshaking
-│   └── winograd_accelerator_top.sv # Top-level integrated Winograd core
+│   └── output_transform_2d.sv  # A^T * M * A + round/saturate (built from output_transform_1d.sv)
 ├── baseline/
-│   └── direct_conv_accelerator.sv  # Direct 3x3 convolution baseline core
+│   └── direct_conv_top.sv      # Direct 3x3 convolution baseline core
 ├── tb/
-│   ├── input_transform_tb.sv   # Unit testbench for input transform
-│   ├── multiplier_array_tb.sv  # Unit testbench for multiplier engine
-│   ├── accumulator_tb.sv       # Unit testbench for channel accumulator
-│   ├── output_transform_tb.sv  # Unit testbench for output transform
+│   ├── run_regression.py       # Builds and runs all testbenches with Verilator
 │   ├── winograd_core_tb.sv     # Top-level self-checking Winograd testbench
-│   └── direct_conv_tb.sv       # Self-checking baseline testbench
-└── results/
-    ├── utilization/            # Resource utilization reports (LUT, FF, DSP, BRAM)
-    ├── timing/                 # Setup/hold timing and Fmax reports
-    └── benchmarks/             # Throughput, latency, and power comparison data
+│   ├── stream_top_tb.sv        # Streaming wrapper testbench
+│   ├── input_reuse_tb.sv       # Transformed-input cache / reuse testbench
+│   ├── line_buffer_tb.sv       # Line buffer testbench
+│   ├── input_transform_tb.sv   # Unit testbench for input transform
+│   ├── output_transform_tb.sv  # Unit testbench for output transform
+│   ├── parameter_widths_tb.sv  # Width/parameter configuration checks
+│   ├── direct_conv_tb.sv       # Self-checking baseline testbench
+│   └── *.hex                   # Test vectors and expected outputs
+├── results/
+│   └── benchmark_summary.txt   # Benchmark comparison summary
+├── report/                     # Final report (LaTeX)
+├── 50%_report/                 # Progress report (LaTeX)
+└── generate_diagrams.py        # Builds the report figures
 ```
 
 ---
@@ -226,7 +234,7 @@ flowchart TD
 - Advanced double-buffering line reuse schemes.
 
 ### Stretch Goals (Only If Ahead of Schedule)
-- Multi-channel streaming line buffers.
+- Multi-channel streaming line buffers (implemented in `rtl/line_buffer_2d.sv`).
 - INT8 quantization experiment.
 - Fused Bias + ReLU + Requantization activation block.
 - Multiplier parallelism sweep ($N = 1, 2, 4, 8, 16$).
@@ -256,8 +264,6 @@ python generate_vectors.py --num_cases 1000 --output_dir ../tb/vectors
 
 ### Running RTL Simulation
 ```bash
-cd tb
-# Example using Icarus Verilog
-iverilog -g2012 -o winograd_tb.vvp ../rtl/*.sv winograd_core_tb.sv
-vvp winograd_tb.vvp
+# Requires Verilator; the script runs on Linux/macOS
+python tb/run_regression.py
 ```

@@ -1,10 +1,14 @@
 # Winograd RTL Datapath Modules
-- `input_transform.sv`: Input transform unit (B^T * d * B)
-- `winograd_mul_array.sv`: Parameterizable element-wise multiplier engine
+- `winograd_stream_top.sv`: Streaming wrapper (line buffer, weight store, filter scheduler)
+- `line_buffer_2d.sv`: Raster pixel stream to overlapping 4x4 tiles
+- `winograd_top.sv`: Tile core with valid/ready handshake and transformed-input cache
+- `input_transform_2d.sv` / `input_transform_1d.sv`: Input transform unit (B^T * d * B)
+- `multiplier_array.sv`: Element-wise multiplier engine (U .* V)
 - `channel_accumulator.sv`: Multi-channel partial sum accumulator
-- `output_transform.sv`: Output transform unit (A^T * M * A)
-- `controller.sv`: Datapath controller & FSM
-- `winograd_accelerator_top.sv`: Top-level accelerator core
+- `output_transform_2d.sv` / `output_transform_1d.sv`: Output transform unit (A^T * M * A)
+
+There is no central controller FSM; control is distributed through valid/ready
+handshakes and `first_ch`/`last_ch` markers (see below).
 
 ## Width and scaling contract
 
