@@ -5,6 +5,7 @@ Course: EE5223 - Advanced VLSI / Digital IC Design
 """
 
 import numpy as np
+from pathlib import Path
 from winograd import winograd_f2x2_3x3_float, direct_conv2d_tile
 from fixed_point import winograd_fixed_point_tile, transform_weight_offline
 
@@ -69,7 +70,7 @@ def evaluate_accuracy_and_metrics(num_trials=2000):
     print("=" * 65)
 
     # Save summary report to results/benchmark_summary.txt
-    with open("results/benchmark_summary.txt", "w") as f:
+    with open(Path(__file__).resolve().parents[1] / "results/benchmark_summary.txt", "w") as f:
         f.write("EE5223 Winograd Accelerator Evaluation Summary\n")
         f.write(f"Tested Tiles: {num_trials}\n")
         f.write(f"Average SNR: {avg_psnr:.2f} dB\n")

@@ -18,7 +18,7 @@ def main():
         temp = Path(directory)
         env = {**os.environ, "CCACHE_DIR": str(temp / "ccache")}
         sources = sorted(str(p) for p in (ROOT / "rtl").glob("*.sv"))
-        cases = [("output_transform_tb", {}), ("parameter_widths_tb", {}), ("input_reuse_tb", {}),
+        cases = [("input_transform_tb", {}), ("output_transform_tb", {}), ("parameter_widths_tb", {}), ("input_reuse_tb", {}),
                  ("input_reuse_tb", {"CACHE_CHANNELS": 5})]
         cases += [("line_buffer_tb", {}), ("stream_top_tb", {}),
                   ("stream_top_tb", {"IMAGE_WIDTH": 4, "IMAGE_HEIGHT": 4, "CHANNELS": 1, "FILTERS": 1}),

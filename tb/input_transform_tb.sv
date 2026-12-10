@@ -56,17 +56,23 @@ module input_transform_tb;
 
         @(posedge clk);
         valid_in <= 1'b0;
+        // valid_out is a 1-cycle pulse: wait for it instead of polling on later edges.
+        fork
+            wait (valid_out);
+            begin repeat (10) @(posedge clk); $fatal(1, "Timeout waiting for valid_out"); end
+        join_any
+        disable fork;
+        #1;
 
-        @(posedge clk);
-        while (!valid_out) @(posedge clk);
-
-        // Check output
-        if (v_out[1][1] !== 18'sd4) begin
-            $display("[FAIL] Expected v_out[1][1] = 4, got %0d", v_out[1][1]);
-            errors++;
-        end else begin
-            $display("[PASS] Input transform all-ones test: v_out[1][1] = 4 as expected.");
-        end
+        // Check output: only V[1][1] = 4, all other entries 0
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 4; c++)
+                if (v_out[r][c] !== ((r == 1 && c == 1) ? 18'sd4 : 18'sd0)) begin
+                    $display("[FAIL] v_out[%0d][%0d] = %0d", r, c, v_out[r][c]);
+                    errors++;
+                end
+        if (errors == 0)
+            $display("[PASS] Input transform all-ones test.");
 
         #20;
         if (errors == 0) begin
@@ -74,7 +80,7 @@ module input_transform_tb;
             $display("SUCCESS: input_transform_tb passed all tests!");
             $display("=================================================");
         end else begin
-            $display("FAILURE: %0d errors in input_transform_tb!", errors);
+            $fatal(1, "FAILURE: %0d errors in input_transform_tb!", errors);
         end
         $finish;
     end
