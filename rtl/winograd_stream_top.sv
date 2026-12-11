@@ -23,11 +23,16 @@ module winograd_stream_top #(
     output logic out_valid,
     output logic signed [DATA_OUT_WIDTH-1:0] y_tile [0:1][0:1],
     output int unsigned out_filter, out_row, out_col,
-    output logic frame_done
+    output logic frame_done,
+    output logic out_mask [0:1][0:1] // 1 = element is a real output pixel
 );
-    // shortcut: emit complete 2x2 tiles; add border masking for odd output dimensions.
-    localparam TILE_COLS = (IMAGE_WIDTH-2)/2;
-    localparam TILE_ROWS = (IMAGE_HEIGHT-2)/2;
+    // Valid output is (IMAGE_HEIGHT-2) x (IMAGE_WIDTH-2). When a dimension is odd,
+    // the last tile in that direction is computed one pixel earlier (the line
+    // buffer shifts its window) and only its new row/column is reported.
+    localparam OUT_COLS = IMAGE_WIDTH-2;
+    localparam OUT_ROWS = IMAGE_HEIGHT-2;
+    localparam TILE_COLS = (OUT_COLS+1)/2;
+    localparam TILE_ROWS = (OUT_ROWS+1)/2;
     localparam OUTPUTS = TILE_COLS*TILE_ROWS*FILTERS;
     initial begin
         if (CHANNELS < 1 || FILTERS < 1 || IMAGE_WIDTH < 4 || IMAGE_HEIGHT < 4)
@@ -44,6 +49,8 @@ module winograd_stream_top #(
     logic first_channel, last_channel;
     logic signed [DATA_IN_WIDTH-1:0] tile [0:3][0:3];
     logic signed [U_WIDTH-1:0] selected_weights [0:3][0:3];
+    logic signed [DATA_OUT_WIDTH-1:0] core_y [0:1][0:1];
+    logic partial_col, partial_row;
 
     always_comb begin
         all_weights = 1;
@@ -63,6 +70,20 @@ module winograd_stream_top #(
     assign out_filter = outputs_sent % FILTERS;
     assign out_col = ((outputs_sent / FILTERS) % TILE_COLS)*2;
     assign out_row = ((outputs_sent / FILTERS) / TILE_COLS)*2;
+    // A shifted border tile covers outputs [out-1, out]; keep the second one.
+    assign partial_col = (OUT_COLS % 2 == 1) && (out_col == OUT_COLS-1);
+    assign partial_row = (OUT_ROWS % 2 == 1) && (out_row == OUT_ROWS-1);
+    always_comb begin
+        for (int r=0; r<2; r++) begin
+            for (int c=0; c<2; c++) begin
+                int unsigned src_r, src_c;
+                src_r = partial_row ? 1 : r;
+                src_c = partial_col ? 1 : c;
+                out_mask[r][c] = !(partial_row && r == 1) && !(partial_col && c == 1);
+                y_tile[r][c] = out_mask[r][c] ? core_y[src_r][src_c] : '0;
+            end
+        end
+    end
 
     line_buffer_2d #(.IMAGE_WIDTH(IMAGE_WIDTH), .IMAGE_HEIGHT(IMAGE_HEIGHT),
                      .CHANNELS(CHANNELS), .DATA_WIDTH(DATA_IN_WIDTH)) u_lines (
@@ -78,7 +99,7 @@ module winograd_stream_top #(
         .clk(clk), .rst_n(rst_n), .in_valid(core_valid), .in_ready(core_ready),
         .d_tile(tile), .u_tile(selected_weights),
         .first_ch(first_channel), .last_ch(last_channel),
-        .reuse_input(filter_index != 0), .out_valid(out_valid), .y_tile(y_tile));
+        .reuse_input(filter_index != 0), .out_valid(out_valid), .y_tile(core_y));
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin

@@ -1,5 +1,7 @@
 `timescale 1ns / 1ps
 // Three retained rows per channel plus horizontal windows; no full-frame storage.
+// Emits one 4x4 window per 2x2 output tile, including a shifted window for the
+// last row/column of tiles when the output size (IMAGE - 2) is odd.
 module line_buffer_2d #(
     parameter IMAGE_WIDTH = 8,
     parameter IMAGE_HEIGHT = 8,
@@ -59,7 +61,11 @@ module line_buffer_2d #(
                         window[channel][r][c] <= window[channel][r][c+1];
                     window[channel][r][3] <= column[r];
                 end
-                if (row >= 3 && col >= 3 && row[0] && col[0]) begin
+                // Tiles end on odd rows/columns. For an odd output size the last
+                // tile ends on the final row/column instead; it overlaps its
+                // neighbour by one and the stream top masks the duplicate.
+                if (row >= 3 && col >= 3 &&
+                    (row[0] || row == IMAGE_HEIGHT-1) && (col[0] || col == IMAGE_WIDTH-1)) begin
                     for (int r=0; r<4; r++) begin
                         for (int c=0; c<3; c++) tile[r][c] <= window[channel][r][c+1];
                         tile[r][3] <= column[r];

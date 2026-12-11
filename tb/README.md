@@ -2,7 +2,15 @@
 - `input_transform_tb.sv`: Unit test for input transform
 - `output_transform_tb.sv`: Unit test for output transform
 - `winograd_core_tb.sv`: Full regression testbench for Winograd top-level
-- `direct_conv_tb.sv`: Direct convolution baseline testbench
+- `direct_conv_tb.sv`: Self-checking baseline testbench. Random channel groups of
+  1 to `CIN` channels with gaps, plus full-range (-32768) groups over `CIN`
+  channels. Checks the exact channel sums inside the accumulator (catches overflow)
+  and every requantized output; `$fatal` on mismatches, missing/extra outputs and
+  a watchdog timeout. Run for `CIN` 1, 4 and 64 and shifts 0, 6 and 20.
+- `width_guard_tb.sv`: Negative tests for the width guards. `GUARD=0` builds every
+  guarded module with legal widths and must pass; `GUARD=1..4` make the Winograd
+  accumulator, `V_WIDTH`, the output-transform intermediate width, or the baseline
+  accumulator too narrow, and each must stop with its own `$fatal` message.
 
 - `parameter_widths_tb.sv`: Derived widths, 64-channel full-range accumulation,
   zero-shift output, and signed 8-bit saturation. Run with assertions enabled:
@@ -31,7 +39,9 @@ A deliberately corrupted expected pixel must produce a nonzero simulator exit.
 `+VECTOR_DIR=<directory>` argument (default `tb`). Generate matching vectors when
 changing `CIN`. Mismatches, extra outputs, and watchdog timeouts use `$fatal`.
 
-The regression also verifies that `PARALLEL_DSPS=4` and `8` fail at startup.
+The regression also verifies that `PARALLEL_DSPS=4` and `8` fail at startup, and
+that each too-narrow width configuration in `width_guard_tb` fails with the
+expected message. `direct_conv_tb` and `width_guard_tb` are both in the runner.
 
 - `input_reuse_tb.sv`: Compares cached replay against normal transforms for multiple
   filters, 1/4/64-channel groups, input gaps, replacement tiles, and reset during
@@ -42,7 +52,9 @@ The regression also verifies that `PARALLEL_DSPS=4` and `8` fail at startup.
 - `line_buffer_tb.sv`: Checks every overlapping window in a two-channel image,
   source gaps, output stalls, and stability while stalled.
 - `stream_top_tb.sv`: Compares complete streamed images against direct spatial
-  convolution with exact transformed integer kernels. Covers odd/even dimensions,
+  convolution with exact transformed integer kernels, and checks that every output
+  pixel, including the border of odd output sizes, is reported exactly once with
+  the right `out_mask`. Covers odd/even dimensions (7x7, 5x8, 8x5, 4x4, 8x6),
   single/multiple channels and filters, input stalls, reset during a frame, blocked
   weight writes, invalid addresses, missing weights, and weight reuse across two
   frames. Both tests are included in `python3 tb/run_regression.py`.

@@ -76,17 +76,23 @@ storage, and a filter/channel scheduler. Set `IMAGE_WIDTH`, `IMAGE_HEIGHT`,
    varying fastest. Hold a pixel until `pixel_valid && pixel_ready`. Input gaps
    and downstream scheduling stalls are supported. Send all image pixels.
 4. Consume every `out_valid` 2x2 tile. `out_row` and `out_col` identify its top-left
-   output coordinates; `out_filter` identifies its output channel. Order is
+   output coordinates; `out_filter` identifies its output channel. `out_mask[r][c]`
+   marks which elements are real output pixels: it is all ones except in the last
+   tile row/column of an odd output size, where the element that would fall outside
+   the output is masked (and driven to zero). Order is
    spatial raster order, then all filters for that position. There is no output
    backpressure; a consumer must accept every valid tile, as with the tile core.
 5. `frame_done` pulses once all pixels and results have been processed. Start
    another frame without reloading weights, or replace weights while idle.
 
-The wrapper performs stride-1, unpadded convolution and emits complete 2x2 output
-tiles: `floor((IMAGE_HEIGHT-2)/2) * floor((IMAGE_WIDTH-2)/2)` per filter. If an
-output dimension is odd, its final single row/column is omitted. Padding and
-partial output tiles are not implemented. Reset aborts the current frame and
-invalidates all weights; reload them before restarting. Writes during an active
+The wrapper performs stride-1, unpadded convolution and covers the whole
+`(IMAGE_HEIGHT-2) x (IMAGE_WIDTH-2)` output: `ceil((IMAGE_HEIGHT-2)/2) *
+ceil((IMAGE_WIDTH-2)/2)` tiles per filter. When an output dimension is odd, the
+line buffer emits one extra window ending on the final image row/column; that
+tile overlaps its neighbour by one pixel, and the wrapper reports only its new
+row/column (shifted into element 0 and flagged by `out_mask`). Each output pixel
+is reported exactly once. Reset aborts the current frame and invalidates all
+weights; reload them before restarting. Writes during an active
 frame and out-of-range weight addresses are rejected with `weight_ready=0`.
 
 The line buffer retains three rows per input channel plus 4x4 horizontal windows,

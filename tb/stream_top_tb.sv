@@ -4,8 +4,10 @@ module stream_top_tb;
     parameter IMAGE_HEIGHT = 7;
     parameter CHANNELS = 3;
     parameter FILTERS = 3;
-    localparam TILE_COLS = (IMAGE_WIDTH-2)/2;
-    localparam TILE_ROWS = (IMAGE_HEIGHT-2)/2;
+    localparam OUT_COLS = IMAGE_WIDTH-2;
+    localparam OUT_ROWS = IMAGE_HEIGHT-2;
+    localparam TILE_COLS = (OUT_COLS+1)/2;
+    localparam TILE_ROWS = (OUT_ROWS+1)/2;
     localparam OUTPUTS = TILE_COLS*TILE_ROWS*FILTERS;
     logic clk = 0;
     always #5 clk = ~clk;
@@ -14,6 +16,9 @@ module stream_top_tb;
     int unsigned weight_filter = 0, weight_channel = 0, out_filter, out_row, out_col;
     logic signed [15:0] weight_tile [0:3][0:3], pixel_data;
     logic signed [15:0] y_tile [0:1][0:1];
+    logic out_mask [0:1][0:1];
+    // How many times each (filter, row, col) output pixel was reported this frame.
+    int unsigned seen [0:FILTERS-1][0:OUT_ROWS-1][0:OUT_COLS-1];
     int frame_id = 0, checked = 0, completed = 0, transforms = 0, pixels = 0, stalls = 0;
     integer g2 [0:3][0:2] = '{'{2,0,0}, '{1,1,1}, '{1,-1,1}, '{0,0,2}};
 
@@ -47,6 +52,16 @@ module stream_top_tb;
                 for (int r=0; r<2; r++) begin
                     for (int c=0; c<2; c++) begin
                         integer expected_value;
+                        logic expected_mask;
+                        expected_mask = (int'(out_row)+r < OUT_ROWS) && (int'(out_col)+c < OUT_COLS);
+                        if (out_mask[r][c] !== expected_mask)
+                            $fatal(1, "Frame %0d tile %0d [%0d,%0d]: mask %0b expected %0b",
+                                   frame_id, checked, r, c, out_mask[r][c], expected_mask);
+                        if (!expected_mask) begin
+                            if (y_tile[r][c] !== 16'sd0) $fatal(1, "Masked output is not zero");
+                            continue;
+                        end
+                        seen[out_filter][int'(out_row)+r][int'(out_col)+c]++;
                         expected_value = 0;
                         for (int ch=0; ch<CHANNELS; ch++)
                             for (int kr=0; kr<3; kr++)
@@ -124,6 +139,9 @@ module stream_top_tb;
         for (int frame=0; frame<2; frame++) begin
             frame_id = frame;
             checked = 0;
+            for (int f=0; f<FILTERS; f++)
+                for (int r=0; r<OUT_ROWS; r++)
+                    for (int c=0; c<OUT_COLS; c++) seen[f][r][c] = 0;
             begin_image();
             // Attempt a write while processing; stored weights must remain unchanged.
             weight_filter = 0;
@@ -143,6 +161,12 @@ module stream_top_tb;
             weight_valid = 0;
             while (completed != frame+1) @(negedge clk);
             if (checked != OUTPUTS) $fatal(1, "Missing outputs");
+            // Every valid output pixel, including odd-size borders, exactly once.
+            for (int f=0; f<FILTERS; f++)
+                for (int r=0; r<OUT_ROWS; r++)
+                    for (int c=0; c<OUT_COLS; c++)
+                        if (seen[f][r][c] != 1)
+                            $fatal(1, "Output f%0d (%0d,%0d) reported %0d times", f, r, c, seen[f][r][c]);
         end
         if (pixels != 2*IMAGE_WIDTH*IMAGE_HEIGHT*CHANNELS ||
             transforms != 2*TILE_COLS*TILE_ROWS*CHANNELS)
