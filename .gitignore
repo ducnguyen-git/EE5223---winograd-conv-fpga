@@ -52,3 +52,5 @@ tb/vectors/*.hex
 # CIFAR-10 verification (python/cifar10_verify.py)
 data/
 results/cifar10/work/
+
+sim/out/
