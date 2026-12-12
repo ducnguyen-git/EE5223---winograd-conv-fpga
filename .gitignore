@@ -48,3 +48,5 @@ tb/vectors/*.hex
 *.fdb_latexmk
 *.fls
 *.synctex.gz
+
+sim/out/
