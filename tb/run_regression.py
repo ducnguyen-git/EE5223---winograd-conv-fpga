@@ -1,7 +1,10 @@
 """Run Winograd and direct-convolution RTL checks with isolated builds and generated vectors."""
 import os
 from pathlib import Path
-import resource
+try:
+    import resource  # POSIX only; used to disable core dumps of expected-failure runs
+except ImportError:
+    resource = None
 import subprocess
 import sys
 import tempfile
@@ -13,7 +16,8 @@ from generate_vectors import generate_verification_suite
 
 def main():
     # Expected-failure checks should not leave simulator core dumps behind.
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if resource is not None:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory(prefix="winograd-regression-") as directory:
         temp = Path(directory)
         env = {**os.environ, "CCACHE_DIR": str(temp / "ccache")}

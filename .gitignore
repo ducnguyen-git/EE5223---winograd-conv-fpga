@@ -48,3 +48,7 @@ tb/vectors/*.hex
 *.fdb_latexmk
 *.fls
 *.synctex.gz
+
+# CIFAR-10 verification (python/cifar10_verify.py)
+data/
+results/cifar10/work/

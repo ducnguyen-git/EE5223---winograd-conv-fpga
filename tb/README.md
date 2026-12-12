@@ -58,3 +58,8 @@ expected message. `direct_conv_tb` and `width_guard_tb` are both in the runner.
   single/multiple channels and filters, input stalls, reset during a frame, blocked
   weight writes, invalid addresses, missing weights, and weight reuse across two
   frames. Both tests are included in `python3 tb/run_regression.py`.
+
+- `cifar_stream_tb.sv`: File-driven harness for real images. Reads `pixels.hex` and
+  `weights.hex` from `+VECTOR_DIR`, streams `+NUM_IMAGES` frames through
+  `winograd_stream_top` and writes `rtl_output.txt`. Driven by
+  `python/cifar10_verify.py`, which does the checking.

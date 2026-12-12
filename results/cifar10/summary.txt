@@ -1,0 +1,39 @@
+Quantization: pixels uint8-128 (INT16), U = round(G g G^T * 2^6) (INT16), output (Y + round) >> 6, saturate to INT16
+
+   img class         RTL==Py mismatch MSE vs float  max|err|  SNR dB
+--------------------------------------------------------------------
+     0 cat               yes        0       2.6130    14.042   35.48
+     1 ship              yes        0       5.4390    12.417   33.90
+     2 ship              yes        0       3.0345    11.896   33.82
+     3 airplane          yes        0       3.1458    12.250   34.34
+     4 frog              yes        0       2.1713    11.083   35.94
+     5 frog              yes        0       2.4286     9.812   33.90
+     6 automobile        yes        0       5.9706    14.458   34.74
+     7 frog              yes        0       2.3200    14.979   33.43
+     8 cat               yes        0       2.4438    10.375   34.21
+     9 automobile        yes        0       3.9290    12.271   35.09
+    10 airplane          yes        0       1.3264    11.375   35.27
+    11 truck             yes        0       3.9829    12.521   35.79
+    12 dog               yes        0       3.2421    11.125   34.06
+    13 horse             yes        0       7.5333    15.021   34.85
+    14 truck             yes        0       3.4958    12.292   36.17
+    15 ship              yes        0       3.3613    13.437   34.94
+    16 dog               yes        0       5.1585    12.896   34.92
+    17 horse             yes        0       3.0704    11.917   35.35
+    18 ship              yes        0       5.7289    11.521   32.48
+    19 frog              yes        0       3.2227    11.250   35.36
+
+Per filter (RTL vs float):
+  sobel_x (luma)         max |err|   2.617   SNR  51.90 dB
+  sobel_y (luma)         max |err|   2.489   SNR  52.30 dB
+  laplacian (luma)       max |err|  10.738   SNR  29.25 dB
+  gaussian blur (avg)    max |err|  15.021   SNR  22.02 dB
+  sharpen (R)            max |err|   0.000   SNR exact
+  emboss (G)             max |err|   0.000   SNR exact
+  random #1              max |err|   6.953   SNR  28.64 dB
+  random #2              max |err|   8.220   SNR  26.36 dB
+Outputs compared: 144,000 (20 images x 8 filters x 30x30 pixels)
+RTL vs float conv: MSE 3.6809, max |err| 15.021 LSB, SNR 34.72 dB, saturated outputs 0
+RTL vs Python golden: 144,000/144,000 bit-exact (100.0000%), max |diff| 0
+
+PASS: RTL output is bit-exact with the Python golden model

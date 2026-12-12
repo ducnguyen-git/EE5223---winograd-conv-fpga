@@ -94,6 +94,7 @@ EE5223---winograd-conv-fpga/
 │   ├── winograd.py             # Winograd F(2x2, 3x3) floating-point reference
 │   ├── fixed_point.py          # Fixed-point simulation & quantization models
 │   ├── generate_vectors.py     # Random stimulus & .hex test vector exporter
+│   ├── cifar10_verify.py       # CIFAR-10 check: RTL vs golden model vs float conv
 │   └── benchmark_evaluation.py # Benchmark comparison script
 ├── rtl/
 │   ├── winograd_stream_top.sv  # Streaming wrapper: line buffer, weight store, filter scheduler
@@ -109,6 +110,7 @@ EE5223---winograd-conv-fpga/
 │   ├── run_regression.py       # Builds and runs all testbenches with Verilator
 │   ├── winograd_core_tb.sv     # Top-level self-checking Winograd testbench
 │   ├── stream_top_tb.sv        # Streaming wrapper testbench
+│   ├── cifar_stream_tb.sv      # File-driven image harness for cifar10_verify.py
 │   ├── input_reuse_tb.sv       # Transformed-input cache / reuse testbench
 │   ├── line_buffer_tb.sv       # Line buffer testbench
 │   ├── input_transform_tb.sv   # Unit testbench for input transform
@@ -267,3 +269,53 @@ python generate_vectors.py --num_cases 1000 --output_dir ../tb/vectors
 # Requires Verilator; the script runs on Linux/macOS
 python tb/run_regression.py
 ```
+
+### Verifying on CIFAR-10 images (RTL vs Python golden model)
+`python/cifar10_verify.py` runs real CIFAR-10 images through the streaming RTL
+(`winograd_stream_top`, via `tb/cifar_stream_tb.sv` and Verilator), through the
+Python fixed-point golden model, and through a float64 direct convolution, then
+prints and plots the comparison.
+
+**What it does**
+1. Downloads CIFAR-10 once into `data/cifar10/` (official Toronto URL, Keras mirror as
+   fallback; checked by MD5). No PyTorch/torchvision needed.
+2. Quantizes like the repo vectors: pixels `uint8 - 128` (INT16, -128..127),
+   `U = round(G g G^T * 64)` (INT16), output `(Y + 32) >> 6` with INT16 saturation.
+3. Applies a bank of 3x3x3 filters (Sobel x/y, Laplacian, Gaussian blur, sharpen,
+   emboss, plus seeded random kernels) to every 32x32x3 image -> 30x30 outputs.
+4. Reports, per image and overall: **RTL vs Python bit-exact match rate** (must be
+   100%), mismatch count and max |diff|, and **fixed-point vs float** MSE, max |error|
+   and SNR (per image and per filter).
+5. Writes `results/cifar10/summary.txt`, `per_image.csv`, `summary.png` (error
+   histogram, SNR per image/filter) and `feature_maps_img*.png` (input, float
+   feature map, RTL feature map, RTL - float, RTL - Python side by side).
+   Exit code is 0 only if the RTL is bit-exact.
+
+**Requirements:** Linux, macOS, or WSL2 on Windows; Python 3.8+ with `numpy` and
+`matplotlib`; **Verilator >= 5.050** with a C++ toolchain (Ubuntu's apt package is
+5.020, which fails on this design, so build from source).
+
+```bash
+# Windows: install WSL2 once from an admin PowerShell, reboot, open "Ubuntu"
+#   wsl --install -d Ubuntu
+# Inside Ubuntu/WSL (or any Linux):
+sudo apt update && sudo apt install -y git make autoconf g++ flex bison help2man python3-pip python3-venv
+git clone -b v5.054 https://github.com/verilator/verilator && cd verilator
+autoconf && ./configure && make -j"$(nproc)" && sudo make install && cd ..
+verilator --version            # should print 5.054
+
+git clone https://github.com/ducnguyen-git/EE5223---winograd-conv-fpga && cd EE5223---winograd-conv-fpga
+python3 -m venv venv && source venv/bin/activate && pip install numpy matplotlib
+
+python3 python/cifar10_verify.py                    # 10 test images, 8 filters (~1 min)
+python3 python/cifar10_verify.py --num-images 100 --gaps --random
+```
+
+Useful options: `--num-images N`, `--start I` or `--random`, `--split train|test`,
+`--filters F`, `--frac-bits B` (U fractional bits and RTL `SHIFT_BITS`, default 6),
+`--gaps` (random idle cycles in the pixel stream), `--plot-images K`, `--show`
+(open the figures), `--out-dir DIR`, `--verilator PATH`.
+
+Without Verilator (e.g. plain Windows Python), `--no-rtl` still runs the Python
+fixed-point model against the float convolution, so the accuracy part works
+anywhere: `py python\cifar10_verify.py --no-rtl`.
