@@ -1,0 +1,44 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (win64) Build 6511674 Tue Jun 16 11:02:23 MDT 2026
+| Date         : Sat Dec 12 09:59:00 2026
+| Host         : NightlyV2 running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file C:/Users/imr3n/Documents/Personal/master/fpga-ai-hardware-accelerator/EE5223---winograd-conv-fpga/results/utilization/winograd_stream_top_impl_util_hier.rpt
+| Design       : winograd_stream_top
+| Device       : xc7a100tcsg324-1
+| Speed File   : -1
+| Design State : Routed
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++----------------------------------------+---------------------------------------+------------+------------+---------+------+------+--------+--------+------------+
+|                Instance                |                 Module                | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs | RAMB36 | RAMB18 | DSP Blocks |
++----------------------------------------+---------------------------------------+------------+------------+---------+------+------+--------+--------+------------+
+| winograd_stream_top                    |                                 (top) |       3156 |       3156 |       0 |    0 | 3205 |      0 |      0 |         16 |
+|   (winograd_stream_top)                |                                 (top) |        746 |        746 |       0 |    0 |  331 |      0 |      0 |          0 |
+|   u_core                               |                          winograd_top |       1938 |       1938 |       0 |    0 | 1975 |      0 |      0 |         16 |
+|     (u_core)                           |                          winograd_top |          0 |          0 |       0 |    0 |  259 |      0 |      0 |         16 |
+|     u_channel_accum                    |                   channel_accumulator |       1373 |       1373 |       0 |    0 | 1089 |      0 |      0 |          0 |
+|     u_input_trans                      |                    input_transform_2d |        272 |        272 |       0 |    0 |  272 |      0 |      0 |          0 |
+|       (u_input_trans)                  |                    input_transform_2d |         16 |         16 |       0 |    0 |  272 |      0 |      0 |          0 |
+|       gen_row_transform[0].u_trans_row |    input_transform_1d__parameterized0 |         64 |         64 |       0 |    0 |    0 |      0 |      0 |          0 |
+|       gen_row_transform[1].u_trans_row |  input_transform_1d__parameterized0_7 |         64 |         64 |       0 |    0 |    0 |      0 |      0 |          0 |
+|       gen_row_transform[2].u_trans_row |  input_transform_1d__parameterized0_8 |         64 |         64 |       0 |    0 |    0 |      0 |      0 |          0 |
+|       gen_row_transform[3].u_trans_row |  input_transform_1d__parameterized0_9 |         64 |         64 |       0 |    0 |    0 |      0 |      0 |          0 |
+|     u_output_trans                     |                   output_transform_2d |        292 |        292 |       0 |    0 |  354 |      0 |      0 |          0 |
+|       (u_output_trans)                 |                   output_transform_2d |         10 |         10 |       0 |    0 |  354 |      0 |      0 |          0 |
+|       gen_row_out[0].u_row_trans       |   output_transform_1d__parameterized0 |        141 |        141 |       0 |    0 |    0 |      0 |      0 |          0 |
+|       gen_row_out[1].u_row_trans       | output_transform_1d__parameterized0_3 |        141 |        141 |       0 |    0 |    0 |      0 |      0 |          0 |
+|   u_lines                              |                        line_buffer_2d |        476 |        476 |       0 |    0 |  899 |      0 |      0 |          0 |
++----------------------------------------+---------------------------------------+------------+------------+---------+------+------+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+

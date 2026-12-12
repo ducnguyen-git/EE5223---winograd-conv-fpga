@@ -1,0 +1,29 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (win64) Build 6511674 Tue Jun 16 11:02:23 MDT 2026
+| Date         : Sat Dec 12 09:56:01 2026
+| Host         : NightlyV2 running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file C:/Users/imr3n/Documents/Personal/master/fpga-ai-hardware-accelerator/EE5223---winograd-conv-fpga/results/utilization/direct_conv_top_impl_util_hier.rpt
+| Design       : direct_conv_top
+| Device       : xc7a100tcsg324-1
+| Speed File   : -1
+| Design State : Routed
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++-----------------+--------+------------+------------+---------+------+-----+--------+--------+------------+
+|     Instance    | Module | Total LUTs | Logic LUTs | LUTRAMs | SRLs | FFs | RAMB36 | RAMB18 | DSP Blocks |
++-----------------+--------+------------+------------+---------+------+-----+--------+--------+------------+
+| direct_conv_top |  (top) |        290 |        290 |       0 |    0 | 225 |      0 |      0 |         36 |
++-----------------+--------+------------+------------+---------+------+-----+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+
