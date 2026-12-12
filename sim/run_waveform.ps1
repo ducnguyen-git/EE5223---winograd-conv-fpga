@@ -1,7 +1,7 @@
 # Simulate winograd_core_tb with Vivado xsim and capture a waveform.
 #   powershell -File sim/run_waveform.ps1 [-Vivado C:\AMDDesignTools\2026.1\Vivado\bin] [-Cycles 16]
 # Outputs in sim/out/: winograd_core.wdb (open in Vivado), wave.csv (per-cycle
-# samples), and the xsim logs. sim/render_waveform.ps1 turns wave.csv into an SVG.
+# samples), and the xsim logs. sim/view_waveform.tcl opens the run in the xsim GUI.
 param(
     [string]$Vivado = "C:\AMDDesignTools\2026.1\Vivado\bin",
     [int]$Cycles = 16
