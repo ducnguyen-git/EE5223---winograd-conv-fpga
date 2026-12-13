@@ -87,3 +87,8 @@ uv run python/uart_test.py --check-sim sim/out/uart/uart_frame_dump.txt
   including the error codes and both timeouts, and the frame bytes are compared
   with a second `winograd_stream_top` fed the same data directly. The last frame
   is dumped so the Python decoder and golden model can be checked on it.
+
+The dump contains bytes decoded from the simulated UART RX line, including the
+frame reply and status byte. The nonzero-reference check uses an explicit loop:
+Vivado 2026.1 `xelab` hangs after static elaboration on the equivalent queue
+`sum() with (int'(item != 0))` expression, even with the dump block removed.

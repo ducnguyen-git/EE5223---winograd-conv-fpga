@@ -95,7 +95,8 @@ module uart_board_tb;
     endtask
 
     task automatic expect_bytes(input string what, input byte unsigned want[$],
-                                input real max_wait_ns = 200_000);
+                                input real max_wait_ns = 200_000,
+                                input bit keep_heard = 0);
         real waited = 0;
         while (heard.size() < want.size() && waited < max_wait_ns) begin
             #(BIT_NS); waited += BIT_NS;
@@ -110,7 +111,7 @@ module uart_board_tb;
                 end
             errors++;
         end else $display("PASS %s (%0d bytes)", what, want.size());
-        heard.delete();
+        if (!keep_heard) heard.delete();
     endtask
 
     logic signed [15:0] u_tiles [FILTERS][CHANNELS][0:3][0:3];
@@ -118,6 +119,7 @@ module uart_board_tb;
 
     task automatic host_frame(input string what, input int gaps);
         byte unsigned want[$];
+        int nonzero_bytes;
         expected.delete();
         ref_frame(pixels);
         heard.delete();
@@ -128,7 +130,11 @@ module uart_board_tb;
         foreach (expected[i]) want.push_back(expected[i]);
         want.push_back("D");
         want.push_back(8'h00);
-        if (expected.sum() with (int'(item != 0)) < TILES*4) begin
+        // xelab 2026.1 hangs after static elaboration on a queue sum() with
+        // an item predicate here. An explicit count preserves the same check.
+        nonzero_bytes = 0;
+        foreach (expected[i]) if (expected[i] != 0) nonzero_bytes++;
+        if (nonzero_bytes < TILES*4) begin
             $error("reference output is mostly zero: weights or pixels were not set");
             errors++;
         end
@@ -136,18 +142,21 @@ module uart_board_tb;
             $error("reference produced %0d bytes, expected %0d", expected.size(), TILES*8);
             errors++;
         end
-        expect_bytes(what, want, 1_000_000);
+        expect_bytes(what, want, 1_000_000, 1);
         // For python/uart_test.py --check-sim: dims, weights, pixels, then the
-        // bytes the host received (checked equal to `want` above).
+        // bytes the host received, retained by expect_bytes for this capture.
         begin
-            int fd = $fopen("uart_frame_dump.txt", "w");
+            int fd;
+            fd = $fopen("uart_frame_dump.txt", "w");
+            if (!fd) $fatal(1, "Cannot open uart_frame_dump.txt");
             $fdisplay(fd, "%0d %0d %0d %0d %0d", IMAGE_WIDTH, IMAGE_HEIGHT, CHANNELS, FILTERS, SHIFT_BITS);
             for (int f=0; f<FILTERS; f++) for (int c=0; c<CHANNELS; c++)
                 for (int r=0; r<4; r++) for (int k=0; k<4; k++) $fdisplay(fd, "%0d", u_tiles[f][c][r][k]);
             foreach (pixels[i]) $fdisplay(fd, "%0d", pixels[i]);
-            foreach (want[i]) $fdisplay(fd, "%0d", want[i]);
+            foreach (heard[i]) $fdisplay(fd, "%0d", heard[i]);
             $fclose(fd);
         end
+        heard.delete();
     endtask
 
     initial begin
