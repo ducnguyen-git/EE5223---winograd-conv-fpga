@@ -322,6 +322,28 @@ A primary guideline of this design is that \textbf{manual waveform inspection is
     \item \textbf{Top-Level Regression:} \texttt{winograd\_core\_tb.sv} reads thousands of test cases from file buffers, feeds them through standard \texttt{valid}/\texttt{ready} handshakes, and compares hardware outputs against golden values with bit-exact mismatch counters.
 \end{itemize}
 
+\subsection{Simulation Waveforms}
+\label{sec:waveforms}
+Although correctness is decided by the self-checking testbenches, waveforms are still the clearest way to show the timing behaviour of the pipeline. Both captures below come from the Vivado 2026.1 simulator (xsim). \texttt{sim/run\_waveform.ps1} compiles the snapshots, and \texttt{sim/view\_waveform.tcl} and \texttt{sim/view\_stream\_waveform.tcl} open them with the same signals and markers.
+
+Figure~\ref{fig:wave_core} shows \texttt{winograd\_core\_tb} driving one tile per clock with a 10\,ns clock. Only element $[0][0]$ of each matrix is displayed. The first tile ($d_{00} = -127$, $u_{00} = -4$) is accepted on the 45\,ns edge (marker \emph{in}). It then passes through the input transform ($V_{00} = -133$), the multiplier array ($M_{00} = 532$), the channel accumulator and the output transform, and its $2 \times 2$ result ($y_{00} = -99$, $y_{11} = 61$) is valid after the 85\,ns edge (marker \emph{out}). Each stage's \texttt{valid} signal rises one cycle after the previous one. Counting the cycle in which the tile is presented as cycle 0, the result appears in cycle 5. After this fill latency \texttt{in\_ready} never drops and a new output tile leaves the core every clock cycle, which confirms the initiation interval of one tile per cycle.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{images/winograd_core_xsim.png}
+    \caption{xsim waveform of \texttt{winograd\_core\_tb}: a tile accepted at 45\,ns produces its $2 \times 2$ output at 85\,ns (five-cycle latency), after which one tile is completed per clock.}
+    \label{fig:wave_core}
+\end{figure}
+
+Figure~\ref{fig:wave_stream} shows \texttt{stream\_top\_tb} processing a $7 \times 7$ image with 3 input channels and 3 filters. The $5 \times 5$ output does not divide into $2 \times 2$ tiles, so it is covered by $3 \times 3$ tiles in which column~4 and row~4 are only half used. The \texttt{out\_mask} bus is displayed as $[0][0],[0][1],[1][0],[1][1]$. At marker \emph{col 4} (tile at row 2, column 4) the mask is \texttt{1010}, so the second column is dropped and its \texttt{y\_tile} elements read zero. At marker \emph{row 4} the mask is \texttt{1100} and the second row is dropped. At marker \emph{corner} (tile 4,4) the mask is \texttt{1000} and only one real output pixel remains. Each spatial tile is emitted three times, once per filter (\texttt{out\_filter} = 0, 1, 2). While filters 1 and 2 replay the cached transformed input, \texttt{pixel\_ready} is held low and the pixel stream stalls. \texttt{frame\_done} pulses after the last tile of the frame.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{images/stream_top_xsim.png}
+    \caption{xsim waveform of \texttt{stream\_top\_tb} on a $7 \times 7$ image: \texttt{out\_mask} drops the unused column (\texttt{1010}), row (\texttt{1100}) or both (\texttt{1000}) of the border tiles.}
+    \label{fig:wave_stream}
+\end{figure}
+
 % ------------------------------------------------------------------------------
 % 7. MAIN BODY / TECHNICAL ANALYSIS & RESULTS
 % ------------------------------------------------------------------------------
